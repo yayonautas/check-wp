@@ -39,8 +39,8 @@ if (($_GET['go'] ?? '') === 'exportar') {
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
     <!-- probar cambios en estilos -->
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@100..900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://code.pepesaura.com/styles/check.css">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;500&family=Newsreader:wght@600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
 
 </head>
 <body>
@@ -502,7 +502,7 @@ function wp_exportar($prefijo){
                 'title' => $visita['titulo'] !== '' ? $visita['titulo'] : pp_texto($row['post_title']),
                 'description' => '',
                 'tags' => $tags,
-                'is_public' => false,
+                'is_public' => true,
                 'created_at' => str_replace(' ', 'T', $row['post_date_gmt']) . 'Z',
             );
         }
