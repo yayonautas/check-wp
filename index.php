@@ -14,15 +14,18 @@ error_reporting(0);
     if($at){
         $at = substr($script, $at+3) . '_';
     } else {$at = '';}
-?>
-
-<?php
 
 // se supone que el archivo está en una carpeta
 require_once __DIR__ . '/../wp-config.php';
 
 // necesario para multisites, renombrando el archivo como jump-go15.php
 $table_prefix .= $at;
+
+// la exportación es una descarga: tiene que salir antes que el HTML
+if (($_GET['go'] ?? '') === 'exportar') {
+    wp_exportar($table_prefix);
+    exit;
+}
 ?>
 
 <!doctype html>
@@ -67,6 +70,7 @@ echo '<h1>> ' . wp_blogname($conn, $table_prefix) . '/' . $accion . '</h1>';
   <button type="submit" name="go" value="category">category</button>
   <button type="submit" name="go" value="tags">tags</button>
   <button type="submit" name="go" value="jump">jump</button>
+  <button type="submit" name="go" value="exportar">exportar</button>
 </form>
 
 <?php
@@ -461,5 +465,103 @@ function pp_acorta_url($url){
     return $url;
 }
 
-?>
+// **************************************************************************
 
+// descarga un JSON con los enlaces 'visita: ' de las entradas publicadas
+// para importarlo en blogroll (Ajustes > Importar enlaces)
+function wp_exportar($prefijo){
+
+    $conn = new mysqli(DB_HOST, DB_USER, DB_PASSWORD, DB_NAME);
+    $conn->set_charset("utf8mb4");
+
+    $etiquetas = wp_etiquetas_por_post($conn, $prefijo);
+    $enlaces = array();
+
+    $sql = "SELECT ID, post_title, post_content, post_date_gmt
+        FROM `" . $prefijo . "posts`
+        WHERE post_type='post' and post_status='publish'
+        ORDER BY ID DESC";
+
+    $result = $conn->query($sql);
+
+    while($row = $result->fetch_assoc()) {
+        $tags = $etiquetas[$row['ID']] ?? array();
+
+        foreach (pp_enlaces_visita($row['post_content']) as $visita) {
+            $url = $visita['url'];
+
+            // blogroll guarda cada url una sola vez: si se repite, junta las etiquetas
+            if (isset($enlaces[$url])) {
+                $enlaces[$url]['tags'] = array_values(array_unique(
+                    array_merge($enlaces[$url]['tags'], $tags)));
+                continue;
+            }
+
+            $enlaces[$url] = array(
+                'url' => $url,
+                'title' => $visita['titulo'] !== '' ? $visita['titulo'] : pp_texto($row['post_title']),
+                'description' => '',
+                'tags' => $tags,
+                'is_public' => false,
+                'created_at' => str_replace(' ', 'T', $row['post_date_gmt']) . 'Z',
+            );
+        }
+    }
+
+    $blog = trim(preg_replace('/[^a-z0-9]+/', '-', strtolower(wp_blogname($conn, $prefijo))), '-');
+    $conn->close();
+
+    // descarta cualquier salida anterior para no estropear el JSON
+    while (ob_get_level()) ob_end_clean();
+
+    header('Content-Type: application/json; charset=utf-8');
+    header('Content-Disposition: attachment; filename="blogroll-' . $blog . '-' . date('Y-m-d') . '.json"');
+    header('Cache-Control: no-store');
+    echo json_encode(array('bookmarks' => array_values($enlaces)),
+        JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+}
+
+// devuelve las categorías y etiquetas de cada entrada: [ID => [etiqueta, ...]]
+function wp_etiquetas_por_post($conn, $prefijo){
+
+    $sql = "SELECT r.object_id, t.name
+        FROM `" . $prefijo . "term_relationships` r
+        JOIN `" . $prefijo . "term_taxonomy` x ON x.term_taxonomy_id = r.term_taxonomy_id
+        JOIN `" . $prefijo . "terms` t ON t.term_id = x.term_id
+        WHERE x.taxonomy IN ('category', 'post_tag')
+        ORDER BY x.taxonomy, t.name";
+
+    $result = $conn->query($sql);
+    $etiquetas = array();
+
+    while($row = $result->fetch_assoc()) {
+        // blogroll separa las etiquetas por espacios y comas: 'diseño web' pasa a 'diseño-web'
+        $tag = mb_strtolower(preg_replace('/[\s,]+/u', '-', pp_texto($row['name'])), 'UTF-8');
+        if ($tag !== '' && !in_array($tag, $etiquetas[$row['object_id']] ?? array(), true))
+            $etiquetas[$row['object_id']][] = $tag;
+    }
+
+    return $etiquetas;
+}
+
+// busca en el contenido todos los 'visita: <a href="url">título</a>'
+function pp_enlaces_visita($contenido){
+
+    $patron = '~visita:(?:\s|&nbsp;)*<a\s[^>]*?href=(["\'])(.*?)\1[^>]*>(.*?)</a>~is';
+    preg_match_all($patron, $contenido, $visitas, PREG_SET_ORDER);
+
+    $enlaces = array();
+    foreach ($visitas as $visita) {
+        $url = pp_texto($visita[2]);
+        if ($url !== '')
+            $enlaces[] = array('url' => $url, 'titulo' => pp_texto($visita[3]));
+    }
+    return $enlaces;
+}
+
+// quita las marcas HTML y convierte las entidades (&amp; => &)
+function pp_texto($html){
+    return trim(html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+}
+
+?>
