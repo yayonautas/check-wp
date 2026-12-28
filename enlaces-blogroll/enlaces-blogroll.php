@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Enlaces para Blogroll
  * Description: Lista los enlaces «visita:» de las entradas, los exporta para Blogroll y recuerda cuáles ya se han exportado.
- * Version: 1.0.0
+ * Version: 1.1.0
  * Requires at least: 5.9
  * Requires PHP: 7.4
  * License: GPL-2.0-or-later
@@ -99,6 +99,12 @@ function ebr_tags($post_id) {
     return array_values(array_unique($tags));
 }
 
+// títulos de las entradas donde aparece el enlace, uno por línea;
+// se salta los que ya son el título del enlace
+function ebr_descripcion($enlace) {
+    return implode("\n", array_unique(array_diff($enlace['entradas'], array($enlace['titulo'], ''))));
+}
+
 // quita las marcas HTML y convierte las entidades (&amp; => &)
 function ebr_texto($html) {
     return trim(html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
@@ -155,7 +161,7 @@ function ebr_descargar($enlaces, $exportados) {
         $bookmarks[] = array(
             'url' => $enlace['url'],
             'title' => $enlace['titulo'],
-            'description' => '',
+            'description' => ebr_descripcion($enlace),
             'tags' => $enlace['tags'],
             'is_public' => true,
             'created_at' => str_replace(' ', 'T', $enlace['fecha']) . 'Z',

@@ -476,6 +476,7 @@ function wp_exportar($prefijo){
 
     $etiquetas = wp_etiquetas_por_post($conn, $prefijo);
     $enlaces = array();
+    $entradas = array();
 
     $sql = "SELECT ID, post_title, post_content, post_date_gmt
         FROM `" . $prefijo . "posts`
@@ -486,6 +487,7 @@ function wp_exportar($prefijo){
 
     while($row = $result->fetch_assoc()) {
         $tags = $etiquetas[$row['ID']] ?? array();
+        $entrada = pp_texto($row['post_title']);
 
         foreach (pp_enlaces_visita($row['post_content']) as $visita) {
             $url = $visita['url'];
@@ -494,18 +496,27 @@ function wp_exportar($prefijo){
             if (isset($enlaces[$url])) {
                 $enlaces[$url]['tags'] = array_values(array_unique(
                     array_merge($enlaces[$url]['tags'], $tags)));
+                $entradas[$url][] = $entrada;
                 continue;
             }
 
             $enlaces[$url] = array(
                 'url' => $url,
-                'title' => $visita['titulo'] !== '' ? $visita['titulo'] : pp_texto($row['post_title']),
+                'title' => $visita['titulo'] !== '' ? $visita['titulo'] : $entrada,
                 'description' => '',
                 'tags' => $tags,
                 'is_public' => true,
                 'created_at' => str_replace(' ', 'T', $row['post_date_gmt']) . 'Z',
             );
+            $entradas[$url] = array($entrada);
         }
+    }
+
+    // la descripción son los títulos de las entradas donde aparece el enlace,
+    // uno por línea, sin repetir el título del enlace
+    foreach ($enlaces as $url => $enlace) {
+        $enlaces[$url]['description'] = implode("\n",
+            array_unique(array_diff($entradas[$url], array($enlace['title'], ''))));
     }
 
     $blog = trim(preg_replace('/[^a-z0-9]+/', '-', strtolower(wp_blogname($conn, $prefijo))), '-');
